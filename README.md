@@ -16,12 +16,14 @@ swift test
 ```
 
 The only dependency is
-[tc4mac-plugin-sdk](https://github.com/lagueux/tc4mac-plugin-sdk).
+[tc4mac-plugin-sdk 3.0.0](https://github.com/lagueux/tc4mac-plugin-sdk/releases/tag/3.0.0).
 
 ## What to look at
 
-- `MhtPackerPlugin.swift` — the `PackerPlugin` conformance: capabilities,
-  listing, extracting, packing, and content-based detection.
+- `main.swift` — the `PluginServer` entry point. The SDK owns framing, the
+  handshake, concurrent dispatch, keep-alive, cancellation, and cleanup.
+- `MhtPackerPlugin.swift` — the `WritablePackerPlugin` conformance: listing,
+  extracting, packing, progress, and cancellation.
 - `MhtArchive.swift` — the format itself: MIME parsing and building, kept
   pure so it is testable without any host.
 
@@ -32,16 +34,22 @@ Two details in the parser are load-bearing and covered by tests:
 - A part's `Content-Location` is stripped to a relative name, so a document
   claiming `../../etc/passwd` cannot write outside where it is extracted.
 
-## Capabilities, and why they are what they are
+## Capabilities and host services
 
 ```swift
-[.create, .multipleFiles, .searchable, .detectByContent]
+struct MhtPackerPlugin: WritablePackerPlugin
 ```
 
-No `.modify`: adding a file to an MHT means rewriting the whole document.
-tc4mac gates its dialogs on what a plugin declares, so leaving it out means
-the user is never offered an "add" that quietly rebuilds their file. Declare
-what the format can do, not what would be convenient.
+SDK 3 derives the `.create` capability from `WritablePackerPlugin`; plugins no
+longer declare packer capability bits by hand. The MHT and MHTML extensions
+still select this plugin. SDK 3 removed `canHandle(fileAt:)` and the
+content-detection capability, so files with unrelated extensions are no
+longer selected by sniffing their MIME header.
+
+Extraction and packing report progress through `PluginHostServices.progress`.
+`PluginServer` emits those reports as keep-alive frames only when the host
+grants that service. If a report returns `false`, or the host cancels the
+request task, the plugin stops with `PluginError.cancelled`.
 
 ## Installing it
 

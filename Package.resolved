@@ -1,13 +1,13 @@
 {
-  "originHash" : "56eabe79c20733a17a59bbff603fe8e6d911892a4dbef95b08943050cf7ee63e",
+  "originHash" : "3139d8e9ddd4e71181d7c011e05f7c74c779de87cf6699050ac0e0c8aee9d879",
   "pins" : [
     {
       "identity" : "tc4mac-plugin-sdk",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/lagueux/tc4mac-plugin-sdk.git",
       "state" : {
-        "revision" : "81458c65b67180ce52db9f50beb46b54cadeff53",
-        "version" : "2.0.0"
+        "revision" : "ae0d284b6ce409c5359a88f6702f4af6a940bfca",
+        "version" : "3.0.0"
       }
     }
   ],

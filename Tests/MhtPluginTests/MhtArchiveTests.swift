@@ -32,6 +32,28 @@ UE5HIGRhdGE=\r
 epilogue that is not a part\r
 """
 
+private actor ProgressRecorder: PluginProgressReporting {
+    private let reportsAllowed: Int
+    private var updates: [PluginProgress] = []
+
+    init(reportsAllowed: Int = .max) {
+        self.reportsAllowed = reportsAllowed
+    }
+
+    func report(_ progress: PluginProgress) -> Bool {
+        updates.append(progress)
+        return updates.count <= reportsAllowed
+    }
+
+    func recordedUpdates() -> [PluginProgress] { updates }
+}
+
+private func grantedServices(_ recorder: ProgressRecorder) -> PluginHostServices {
+    PluginHostServices(
+        granted: [.singleReplyKeepAlive, .requestCancellation],
+        progress: recorder)
+}
+
 @Suite("MHTML archive format")
 struct MhtArchiveTests {
     @Test("a saved page parses into its parts, decoded and named")
@@ -128,25 +150,58 @@ struct MhtArchiveTests {
     func capabilities() {
         let plugin = MhtPackerPlugin()
         #expect(plugin.extensions == ["mht", "mhtml"])
-        #expect(plugin.capabilities.contains(.create))
-        #expect(plugin.capabilities.contains(.detectByContent))
-        // No .modify: adding to an MHT rewrites the whole document, and the
-        // dialog must not offer an "add" that silently rebuilds the file.
-        #expect(!plugin.capabilities.contains(.modify))
-        #expect(!plugin.capabilities.contains(.delete))
+        #expect(plugin.capabilities == [.create])
     }
 
-    @Test("a document is recognised by its header, whatever it is named")
-    func detectsByContent() async throws {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("saved-\(UUID().uuidString).eml")
-        try Data(savedPage.utf8).write(to: url)
-        defer { try? FileManager.default.removeItem(at: url) }
-        #expect(await MhtPackerPlugin().canHandle(fileAt: url))
+    @Test("packing reports keep-alive progress and creates a readable archive")
+    func packingReportsProgress() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mht-pack-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
 
-        let plain = url.deletingPathExtension().appendingPathExtension("txt")
-        try Data("just text".utf8).write(to: plain)
-        defer { try? FileManager.default.removeItem(at: plain) }
-        #expect(await MhtPackerPlugin().canHandle(fileAt: plain) == false)
+        let html = directory.appendingPathComponent("index.html")
+        let image = directory.appendingPathComponent("logo.png")
+        let archive = directory.appendingPathComponent("page.mht")
+        try Data("<h1>hello</h1>".utf8).write(to: html)
+        try Data("PNG data".utf8).write(to: image)
+        let recorder = ProgressRecorder()
+
+        try await MhtPackerPlugin().pack(
+            [
+                PackerInputFile(source: html, pathInArchive: "index.html"),
+                PackerInputFile(source: image, pathInArchive: "images/logo.png")
+            ],
+            into: archive,
+            options: PackerOptions(),
+            services: grantedServices(recorder))
+
+        let updates = await recorder.recordedUpdates()
+        #expect(updates.map(\.percent) == [0, 50, 100])
+        #expect(try MhtArchive.parse(Data(contentsOf: archive)).map(\.path)
+            == ["index.html", "images/logo.png"])
+    }
+
+    @Test("packing stops before writing when the host cancels")
+    func packingHonoursCancellation() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mht-cancel-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let source = directory.appendingPathComponent("index.html")
+        let archive = directory.appendingPathComponent("cancelled.mht")
+        try Data("<h1>cancel me</h1>".utf8).write(to: source)
+        let recorder = ProgressRecorder(reportsAllowed: 0)
+
+        await #expect(throws: PluginError.cancelled) {
+            try await MhtPackerPlugin().pack(
+                [PackerInputFile(source: source, pathInArchive: "index.html")],
+                into: archive,
+                options: PackerOptions(),
+                services: grantedServices(recorder))
+        }
+        #expect(!FileManager.default.fileExists(atPath: archive.path))
+        #expect(await recorder.recordedUpdates().count == 1)
     }
 }
