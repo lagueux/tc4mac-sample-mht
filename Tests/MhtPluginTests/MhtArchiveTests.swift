@@ -153,6 +153,64 @@ struct MhtArchiveTests {
         #expect(plugin.capabilities == [.create])
     }
 
+    @Test("the plugin lists and extracts while reporting progress")
+    func listsAndExtracts() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mht-extract-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let archive = directory.appendingPathComponent("page.mht")
+        let destination = directory.appendingPathComponent("index.html")
+        let body = Data("<h1>hello</h1>".utf8)
+        try MhtArchive.build([
+            MhtArchive.Part(path: "index.html", contentType: "text/html", body: body)
+        ], boundary: "BOUND").write(to: archive)
+        let plugin = MhtPackerPlugin()
+        var entries: [ArchiveEntryHeader] = []
+        for try await entry in plugin.entries(in: archive) {
+            entries.append(entry)
+        }
+        #expect(entries.map(\.path) == ["index.html"])
+
+        let recorder = ProgressRecorder()
+        try await plugin.extract(
+            try #require(entries.first),
+            from: archive,
+            to: destination,
+            services: grantedServices(recorder))
+
+        #expect(try Data(contentsOf: destination) == body)
+        #expect(await recorder.recordedUpdates().map(\.percent) == [0, 100])
+    }
+
+    @Test("extraction stops before writing when the host cancels")
+    func extractionHonoursCancellation() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mht-extract-cancel-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let archive = directory.appendingPathComponent("page.mht")
+        let destination = directory.appendingPathComponent("index.html")
+        try MhtArchive.build([
+            MhtArchive.Part(
+                path: "index.html", contentType: "text/html",
+                body: Data("<h1>cancel me</h1>".utf8))
+        ], boundary: "BOUND").write(to: archive)
+        let recorder = ProgressRecorder(reportsAllowed: 1)
+
+        await #expect(throws: PluginError.cancelled) {
+            try await MhtPackerPlugin().extract(
+                ArchiveEntryHeader(path: "index.html"),
+                from: archive,
+                to: destination,
+                services: grantedServices(recorder))
+        }
+        #expect(!FileManager.default.fileExists(atPath: destination.path))
+        #expect(await recorder.recordedUpdates().count == 2)
+    }
+
     @Test("packing reports keep-alive progress and creates a readable archive")
     func packingReportsProgress() async throws {
         let directory = FileManager.default.temporaryDirectory
