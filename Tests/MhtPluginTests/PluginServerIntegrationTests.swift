@@ -98,6 +98,44 @@ struct PluginServerIntegrationTests {
         return executable
     }
 
+    @Test("the server sends no keep-alive when the host does not grant it")
+    func noKeepAliveWithoutGrant() async throws {
+        let client = ChildPluginClient()
+        let process = try client.launch(try Self.pluginExecutable())
+        defer { client.stop(process) }
+
+        try client.send(
+            id: 1,
+            method: PluginWire.Method.hello,
+            value: PluginWire.HostHello(hostVersion: "1.0.0", services: 0))
+        let hello = try #require(try await client.readResponse())
+        #expect(hello.isFinal)
+        #expect(hello.error == nil)
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mht-no-keep-alive-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("source.html")
+        let archive = directory.appendingPathComponent("page.mht")
+        try Data("<h1>hello</h1>".utf8).write(to: source)
+
+        try client.send(
+            id: 2,
+            method: PluginWire.Method.archivePack,
+            value: PluginPayload.Pack(
+                archive: archive.path,
+                files: [PluginPayload.PackInput(
+                    source: source.path, pathInArchive: "index.html")]))
+        let responses = try await client.readAllResponses(for: 2)
+
+        #expect(responses.count == 1)
+        let response = try #require(responses.first)
+        #expect(response.isFinal)
+        #expect(response.error == nil)
+        #expect(FileManager.default.fileExists(atPath: archive.path))
+    }
+
     @Test("the server negotiates capabilities, sends keep-alive, and handles cancel")
     func keepAliveAndCancel() async throws {
         let client = ChildPluginClient()
@@ -122,6 +160,8 @@ struct PluginServerIntegrationTests {
         let source = directory.appendingPathComponent("source.html")
         let archive = directory.appendingPathComponent("cancelled.mht")
         try Data("<h1>cancel me</h1>".utf8).write(to: source)
+        // Enough reports to fill the pipe keep the request in flight until
+        // the host reads the first keep-alive and sends cancel.
         let files = (0..<2_000).map {
             PluginPayload.PackInput(
                 source: source.path, pathInArchive: "pages/page-\($0).html")
