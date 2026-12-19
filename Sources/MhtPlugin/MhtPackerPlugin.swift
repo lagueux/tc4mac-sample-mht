@@ -8,30 +8,12 @@ import TCPluginSDK
 ///
 /// CHM, the other format in this family, is read-only for a real reason:
 /// unpacking needs an LZX decompressor and writing one is a research
-/// project, not a sample. That is what the capability bits are for — the
+/// project, not a sample. That is what the capability protocol is for — the
 /// Pack dialog offers MHT and not CHM without a special case anywhere.
-public struct MhtPackerPlugin: PackerPlugin {
+public struct MhtPackerPlugin: WritablePackerPlugin {
     public init() {}
 
-    public var capabilities: PackerCapabilities {
-        // No .modify: adding to an MHT means rewriting the whole document,
-        // and claiming an ability the format cannot do cheaply would put a
-        // button in front of the user that quietly rebuilds their file.
-        [.create, .multipleFiles, .searchable, .detectByContent]
-    }
-
     public var extensions: [String] { ["mht", "mhtml"] }
-
-    /// A saved page is sometimes named `.eml`, or nothing at all. The header
-    /// says what it really is, and reading a few hundred bytes is cheaper
-    /// than being wrong.
-    public func canHandle(fileAt url: URL) async -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
-        defer { try? handle.close() }
-        let head = (try? handle.read(upToCount: 4096)) ?? Data()
-        let text = MhtArchive.latin1(head).lowercased()
-        return text.contains("multipart/related") || text.contains("multipart/mixed")
-    }
 
     public func entries(in archive: URL) -> AsyncThrowingStream<ArchiveEntryHeader, Error> {
         AsyncThrowingStream { continuation in
@@ -54,18 +36,21 @@ public struct MhtPackerPlugin: PackerPlugin {
 
     public func extract(
         _ entry: ArchiveEntryHeader, from archive: URL, to destination: URL,
-        services: any PluginHostServices
+        services: PluginHostServices
     ) async throws {
+        try await report(
+            PluginProgress(source: entry.path, destination: destination.path, percent: 0),
+            through: services)
         let parts = try MhtArchive.parse(try Data(contentsOf: archive))
         guard let part = parts.first(where: { $0.path == entry.path }) else {
             throw PluginError.notFound(entry.path)
         }
-        guard await services.report(PluginProgress(
-            source: entry.path, destination: destination.path,
-            bytesTransferred: Int64(part.body.count),
-            totalBytes: Int64(part.body.count), percent: 100)) else {
-            throw PluginError.cancelled
-        }
+        try await report(
+            PluginProgress(
+                source: entry.path, destination: destination.path,
+                bytesTransferred: Int64(part.body.count),
+                totalBytes: Int64(part.body.count), percent: 100),
+            through: services)
         do {
             try part.body.write(to: destination)
         } catch {
@@ -75,18 +60,18 @@ public struct MhtPackerPlugin: PackerPlugin {
 
     public func pack(
         _ files: [PackerInputFile], into archive: URL, options: PackerOptions,
-        services: any PluginHostServices
+        services: PluginHostServices
     ) async throws {
         var parts: [MhtArchive.Part] = []
         for (index, file) in files.enumerated() {
-            // Progress before each file, and the answer is the only way the
-            // user can stop a long pack.
-            guard await services.report(PluginProgress(
-                source: file.pathInArchive,
-                destination: archive.lastPathComponent,
-                percent: index * 100 / max(files.count, 1))) else {
-                throw PluginError.cancelled
-            }
+            // The SDK turns this into a keep-alive only when the host granted
+            // it. A false answer or a cancelled request stops the long loop.
+            try await report(
+                PluginProgress(
+                    source: file.pathInArchive,
+                    destination: archive.lastPathComponent,
+                    percent: index * 100 / max(files.count, 1)),
+                through: services)
             guard let body = try? Data(contentsOf: file.source) else {
                 throw PluginError.notFound(file.source.path)
             }
@@ -99,14 +84,25 @@ public struct MhtPackerPlugin: PackerPlugin {
                 body: body))
         }
         let document = MhtArchive.build(parts, boundary: MhtArchive.makeBoundary())
+        try await report(
+            PluginProgress(
+                source: archive.lastPathComponent,
+                destination: archive.lastPathComponent,
+                percent: 100),
+            through: services)
         do {
             try document.write(to: archive, options: .atomic)
         } catch {
             throw PluginError.failed(error.localizedDescription)
         }
-        await services.log(PluginLogEvent(
-            kind: .operationComplete,
-            message: "\(files.count) file(s) -> \(archive.lastPathComponent)")) // l10n:exempt: log line
+    }
+
+    private func report(
+        _ update: PluginProgress, through services: PluginHostServices
+    ) async throws {
+        guard !Task.isCancelled else { throw PluginError.cancelled }
+        guard let progress = services.progress else { return }
+        guard await progress.report(update) else { throw PluginError.cancelled }
     }
 
     private static func mapped(_ error: Error, archive: URL) -> PluginError {
