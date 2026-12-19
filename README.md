@@ -42,9 +42,9 @@ struct MhtPackerPlugin: WritablePackerPlugin
 
 SDK 3 derives the `.create` capability from `WritablePackerPlugin`; plugins no
 longer declare packer capability bits by hand. The MHT and MHTML extensions
-still select this plugin. SDK 3 removed `canHandle(fileAt:)` and the
-content-detection capability, so files with unrelated extensions are no
-longer selected by sniffing their MIME header.
+still select this plugin. SDK 3 removed `canHandle(fileAt:)` and the old
+content-detection capability, but this does not change tc4mac's behaviour:
+the host never called that method and performs content detection itself.
 
 Extraction and packing report progress through `PluginHostServices.progress`.
 `PluginServer` emits those reports as keep-alive frames only when the host
