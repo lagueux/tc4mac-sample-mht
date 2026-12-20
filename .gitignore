@@ -64,3 +64,14 @@ fastlane/test_output
 /.build
 /Packages
 MHT.tcplugin/
+
+# Secrets — never commit keys or credentials
+.env
+.env.local
+
+# AI agent configuration — never tracked
+.claude/
+.codex/
+
+# Manual UAT runtime sandbox (keep uat/ folders and .zip files tracked)
+uat/sandbox/

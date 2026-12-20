@@ -1,0 +1,7 @@
+# Orca workspace configuration for lagueux/tc4mac-sample-mht
+#
+# SwiftPM resolves tc4mac-plugin-sdk from the committed Package.resolved on
+# demand during `swift build` / `swift test`. No workspace setup steps or
+# environment secrets are required (optional bundle signing uses macOS Keychain
+# via SIGN_IDENTITY).
+setupAgentStartupPolicy: wait-for-setup
