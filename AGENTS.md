@@ -10,7 +10,7 @@
   - `Sources/MhtPlugin/MhtPackerPlugin.swift` — `WritablePackerPlugin` conformance (listing, extraction, packing, negotiated keep-alive progress reporting via `PluginHostServices.progress`, and cooperative cancellation).
   - `Sources/MhtPlugin/MhtArchive.swift` — pure MIME MHTML parser and writer, testable without a host.
   - `Tests/MhtPluginTests/` — Swift Testing suites (`MhtArchiveTests`, `PluginServerIntegrationTests`) covering MIME parsing/packing round-trips, boundary newline handling, path-traversal safety, HTML-first packing, keep-alive gating, and cancellation over pipes.
-  - `make-plugin.sh` & `tcplugin.icns` — builds `MHT.tcplugin` with the sealed bundle layout (`Contents/Info.plist`, `Contents/MacOS/MHT`, `Contents/Resources/manifest.json`, `Contents/Resources/tcplugin.icns`), optionally signed via `SIGN_IDENTITY`.
+  - `make-plugin.sh` & `tc4mplugin.icns` — builds `MHT.tc4mplugin` with the sealed bundle layout (`Contents/Info.plist`, `Contents/MacOS/MHT`, `Contents/Resources/manifest.json`, `Contents/Resources/tc4mplugin.icns`), optionally signed via `SIGN_IDENTITY`.
 - **CI:** No `.github/workflows/` are configured in this repository; run `swift test` locally before pushing.
 
 ## Project Links
@@ -24,8 +24,8 @@
 |---|---|
 | Build (debug) | `swift build` |
 | Run full test suite (preflight before push) | `swift test` |
-| Build release `.tcplugin` bundle | `./make-plugin.sh` |
-| Build debug `.tcplugin` bundle | `./make-plugin.sh debug` |
+| Build release `.tc4mplugin` bundle | `./make-plugin.sh` |
+| Build debug `.tc4mplugin` bundle | `./make-plugin.sh debug` |
 | Build and Developer-ID-sign bundle | `SIGN_IDENTITY="Developer ID Application: …" ./make-plugin.sh` |
 
 ## Hard Invariants
@@ -38,4 +38,4 @@
 - **SDK-only dependency and protocol-derived capabilities:** depend only on `tc4mac-plugin-sdk` and Foundation; derive `.create` capability from `WritablePackerPlugin` (never hand-declare capability bits) and let `PluginServer` own framing, handshake, dispatch, keep-alives, and cancellation.
 - **Safe MIME parsing and archive layout:** treat the line break before a MIME boundary as part of the boundary (not the payload), strip every part's `Content-Location` to a safe relative path so untrusted archives cannot escape the extraction directory, and emit the HTML root part first when packing.
 - **Negotiated keep-alive and cancellation:** report progress through `services.progress?.report(...)` during `extract` and `pack` and stop with `PluginError.cancelled` whenever `report(...)` returns `false` or the task is cancelled.
-- **Sealed bundle and manifest parity:** keep `Contents/Resources/manifest.json` (`id`: `com.tc4mac.sample.mht`, `types`: `["packer"]`, `extensions`: `["mht", "mhtml"]`) aligned with `main.swift` and `MhtPackerPlugin.extensions` (tc4mac rejects handshakes claiming extensions absent from the manifest), and never commit `MHT.tcplugin/`.
+- **Sealed bundle and manifest parity:** keep `Contents/Resources/manifest.json` (`id`: `com.tc4mac.sample.mht`, `types`: `["packer"]`, `extensions`: `["mht", "mhtml"]`) aligned with `main.swift` and `MhtPackerPlugin.extensions` (tc4mac rejects handshakes claiming extensions absent from the manifest), and never commit `MHT.tc4mplugin/`.

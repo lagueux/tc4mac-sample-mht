@@ -57,7 +57,7 @@ request task, the plugin stops with `PluginError.cancelled`.
 ./make-plugin.sh
 ```
 
-That builds `MHT.tcplugin`. In tc4mac open **Configuration ▸ Plugins ▸
+That builds `MHT.tc4mplugin`. In tc4mac open **Configuration ▸ Plugins ▸
 Install…**, choose the bundle, then switch it on. `.mht` files then open in
 a panel like any other archive, and the Pack dialog can create them.
 
