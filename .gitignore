@@ -63,7 +63,7 @@ fastlane/test_output
 .DS_Store
 /.build
 /Packages
-MHT.tcplugin/
+MHT.tc4mplugin/
 
 # Secrets — never commit keys or credentials
 .env
